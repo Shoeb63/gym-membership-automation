@@ -1,0 +1,12 @@
+# secrets and local config
+.env
+*.env
+credentials*.json
+start-n8n.bat
+# n8n local data
+.n8n/
+# logs and OS files
+*.log
+node_modules/
+.DS_Store
+Thumbs.db
