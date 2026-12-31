@@ -1,0 +1,110 @@
+{
+  "name": "WF1 - New Member",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "YOUR_FORMRESPONSES_GID",
+          "mode": "id"
+        },
+        "event": "rowAdded",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "New Form Response",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const norm = s => String(s).toLowerCase().replace(/[^a-z]/g, '');\nconst get = (...keys) => { for (const [k, v] of Object.entries($json)) { if (keys.includes(norm(k))) return v; } return ''; };\nconst name = String(get('fullname', 'name')).trim();\nlet num = String(get('whatsappnumber')).replace(/[^0-9]/g, '');\nif (num.length === 10) num = '91' + num;\nconst pr = String(get('membershipplan', 'plan')).trim().toLowerCase();\nconst plan = pr.startsWith('month') ? 'Monthly' : pr.startsWith('quarter') ? 'Quarterly' : pr.startsWith('year') ? 'Yearly' : null;\nif (!plan) throw new Error('Unknown plan: ' + pr);\nconst months = { Monthly: 1, Quarterly: 3, Yearly: 12 }[plan];\nconst dRaw = String(get('startdate')).trim();\nlet y, m, d;\nif (dRaw.indexOf('-') > 0) { [y, m, d] = dRaw.split('-').map(Number); } else { [d, m, y] = dRaw.split('/').map(Number); }\nconst start = new Date(y, m - 1, d);\nif (isNaN(start.getTime())) throw new Error('Bad start date: ' + dRaw);\nconst exp = new Date(start);\nexp.setMonth(exp.getMonth() + months);\nif (exp.getDate() !== start.getDate()) exp.setDate(0);\nconst fmt = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');\nreturn { json: { member_id: 'M' + Date.now().toString(36).toUpperCase().slice(-5), name, whatsapp: num, plan, fees: Number(String(get('membershipfees', 'fees')).replace(/[^0-9.]/g, '')), start_date: fmt(start), expiry_date: fmt(exp), status: 'Active', last_paid_date: '', reminder_3d_sent: 'FALSE', reminder_0d_sent: 'FALSE', reminder_after_sent: 'FALSE' } };"
+      },
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Clean and Calculate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "0",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED"
+        }
+      },
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Append to Members",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        520,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "New Form Response": {
+      "main": [
+        [
+          {
+            "node": "Clean and Calculate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean and Calculate": {
+      "main": [
+        [
+          {
+            "node": "Append to Members",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

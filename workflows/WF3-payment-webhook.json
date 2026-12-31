@@ -1,0 +1,282 @@
+{
+  "name": "WF3 - Payment Webhook",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "razorpay",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "b3000000-0001-4000-8000-000000000001",
+      "name": "Razorpay Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "3f6c1a52-7b1e-4c0a-9d0e-5a1b2c3d4e5f"
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = 'YOUR_WEBHOOK_SECRET';\nconst item = $input.first();\nconst raw = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst sig = item.json.headers['x-razorpay-signature'];\nconst expected = crypto.createHmac('sha256', secret).update(raw).digest('hex');\nif (sig !== expected) throw new Error('Invalid signature');\nconst body = JSON.parse(raw.toString('utf8'));\nif (body.event !== 'payment_link.paid' && body.event !== 'order.paid') return [];\nconst pay = body.payload.payment.entity;\nconst pl = body.payload.payment_link ? body.payload.payment_link.entity : null;\nconst ord = body.payload.order ? body.payload.order.entity : null;\nconst member_id = (pl && pl.notes && pl.notes.member_id) || (pay.notes && pay.notes.member_id) || (ord && ord.notes && ord.notes.member_id);\nif (!member_id) return [];\nreturn [{ json: { member_id, amount: pay.amount / 100, gateway_payment_id: pay.id } }];"
+      },
+      "id": "b3000000-0002-4000-8000-000000000002",
+      "name": "Verify Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "b3000000-0003-4000-8000-000000000003",
+      "name": "Get Payments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        480,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "0",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "b3000000-0004-4000-8000-000000000004",
+      "name": "Get Members",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        720,
+        0
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const pay = $('Verify Signature').first().json;\nconst payments = $('Get Payments').all().map(i => i.json);\nif (payments.some(p => String(p.gateway_payment_id) === String(pay.gateway_payment_id))) return [];\nconst m = $input.all().map(i => i.json).find(x => x.member_id === pay.member_id);\nif (!m) throw new Error('Member not found: ' + pay.member_id);\nconst months = { Monthly: 1, Quarterly: 3, Yearly: 12 }[m.plan] || 1;\nconst today = new Date(); today.setHours(0, 0, 0, 0);\nconst [y, mo, d] = String(m.expiry_date).split('-').map(Number);\nconst old = new Date(y, mo - 1, d);\nconst base = old > today ? old : today;\nconst exp = new Date(base);\nexp.setMonth(exp.getMonth() + months);\nif (exp.getDate() !== base.getDate()) exp.setDate(0);\nconst fmt = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');\nreturn [{ json: { member_id: m.member_id, name: m.name, whatsapp: m.whatsapp, expiry_date: fmt(exp), status: 'Paid', last_paid_date: fmt(today), reminder_3d_sent: 'FALSE', reminder_0d_sent: 'FALSE', reminder_after_sent: 'FALSE' } }];"
+      },
+      "id": "b3000000-0005-4000-8000-000000000005",
+      "name": "Dedupe and Renew",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "0",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "member_id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED"
+        }
+      },
+      "id": "b3000000-0006-4000-8000-000000000006",
+      "name": "Update Members",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const v = $('Verify Signature').first().json;\nconst r = $('Dedupe and Renew').first().json;\nreturn { json: { payment_id: 'P' + Date.now().toString(36).toUpperCase(), member_id: r.member_id, name: r.name, amount: v.amount, mode: 'online', date: r.last_paid_date, gateway_payment_id: v.gateway_payment_id } };"
+      },
+      "id": "b3000000-0007-4000-8000-000000000007",
+      "name": "Payment Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "1",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "USER_ENTERED"
+        }
+      },
+      "id": "b3000000-0008-4000-8000-000000000008",
+      "name": "Append Payments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b3000000-0009-4000-8000-000000000009",
+      "name": "WhatsApp confirmation (add later)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1920,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Razorpay Webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify Signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Signature": {
+      "main": [
+        [
+          {
+            "node": "Get Payments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Payments": {
+      "main": [
+        [
+          {
+            "node": "Get Members",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Members": {
+      "main": [
+        [
+          {
+            "node": "Dedupe and Renew",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dedupe and Renew": {
+      "main": [
+        [
+          {
+            "node": "Update Members",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Members": {
+      "main": [
+        [
+          {
+            "node": "Payment Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payment Row": {
+      "main": [
+        [
+          {
+            "node": "Append Payments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Payments": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp confirmation (add later)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
